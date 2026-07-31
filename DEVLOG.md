@@ -2,6 +2,41 @@
 
 ---
 
+## 2026-07-31 Code Review 修正 + 低功耗 + 單元測試
+
+### 問題與修復
+
+| 檔案 | 問題 | 修復 |
+| ---- | ---- | ---- |
+| `main.c` | `IS_FWD`/`IS_BWD` 巨集沒涵蓋 `CAR_LEFT`/`CAR_RIGHT` pivot 狀態，這兩個狀態其實有一輪正全速朝 `MOTOR_FORWARD` 轉。車子在 pivot 時收到反向直線指令（如 `CAR_LEFT` 收到 `B`）會直接切到 `CAR_BACKWARD`，跳過 100ms 換向緩衝，該輪瞬間從全速正轉反轉，是先前設計要避免的 H-bridge 瞬間換向情境 | 把 `CAR_LEFT`/`CAR_RIGHT` 併入 `IS_FWD`（這兩個狀態沒有對應的「反向 pivot」狀態，故歸類為 forward-ish），使 `BT_CMD_BACKWARD` 正確套用換向緩衝 |
+
+### 低功耗：Sleep mode 取代忙等
+
+主迴圈原本用 `HAL_Delay(20)` 忙等（CPU 全速空轉檢查 tick），改為：
+
+```c
+uint32_t loop_start = HAL_GetTick();
+while (HAL_GetTick() - loop_start < 20) {
+    HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+}
+```
+
+進的是 Sleep mode（非 Stop/Standby），SysTick、UART、TIM 等周邊維持正常運作，不需額外設定喚醒來源。CPU 於 SysTick（1ms）或 UART RX 中斷時醒來檢查一次，其餘時間睡眠。依 STM32F407 datasheet 典型值（168MHz，VDD=3.3V）：Run mode ~136mA、Sleep mode ~54mA，估算 MCU 側平均電流可降約 57%（整車實際續航仍受馬達與 HM-10 主導，此優化效果有限但屬正確工程實踐）。
+
+### 狀態機邏輯抽離 + Unity 單元測試
+
+為了讓 `main.c` 裡的狀態轉換邏輯可以脫離 HAL 在 PC 上測試：
+
+- 新增 `Core/Inc/bt_cmd.h`：把 `BtCmd_t` enum 從 `bluetooth.h` 獨立出來，避免連帶依賴 `stm32f4xx_hal.h`
+- 新增 `Core/Inc/car_state.h` / `Core/Src/car_state.c`：純邏輯的 `car_state_update()`，取代原本寫在 `main.c` while-loop 裡的 switch-case，`main.c` 現在只呼叫這個函式
+- `test/vendor/unity/`：vendor 官方 [ThrowTheSwitch/Unity](https://github.com/ThrowTheSwitch/Unity)（MIT license）
+- `test/test_car_state.c`：13 個測試案例，涵蓋直線換向緩衝、pivot 對打保護、以及這次修的 pivot 反向 bug 的 regression test
+- `test/run_tests.bat`：host 端建置腳本（需自行指定可用的 gcc/clang 路徑）
+
+**狀態**：測試碼已人工核對邏輯，尚未在此機器上實際編譯執行過（本機找不到可用的 host C compiler），待後續驗證。
+
+---
+
 ## 2026-06-05 Code Review 修正
 
 ### 問題與修復

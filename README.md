@@ -30,7 +30,7 @@ STM32F407VG 裸機 BLE 遙控小車 — 9 態狀態機差速轉向、中斷驅�
 
 | 元件 | 型號 | 說明 |
 |------|------|------|
-| 主控板 | STM32F407VG Discovery | 168 MHz Cortex-M4，裸機（無 RTOS） |
+| 主控板 | STM32F407VG Discovery | 168 MHz Cortex-M4，裸機 |
 | 馬達驅動 | L298N | 雙 H 橋，PWM 差速控制，5V 供電 |
 | 藍牙模組 | HM-10（MLT-BT05） | BLE 4.0，UART 9600 bps，3.3V |
 | 馬達 | TT 馬達 × 4 | 左側兩顆並聯 / 右側兩顆並聯 |
@@ -80,7 +80,7 @@ Core/
 
 ### 開發環境
 - **STM32CubeIDE** — HAL 初始化、周邊配置、編譯燒錄
-- **VS Code + Claude Code** — 業務邏輯開發
+- **VS Code + Claude Code** — 邏輯開發
 - **裸機（無 RTOS）**
 
 ---

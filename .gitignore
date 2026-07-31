@@ -22,3 +22,6 @@ RemoteSystemsTempFiles/
 # OS
 Thumbs.db
 .DS_Store
+
+# Host-side unit tests (test/run_tests.bat build output)
+test/build_test_car_state.exe

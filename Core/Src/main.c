@@ -26,27 +26,15 @@
 #include <string.h>
 #include "motor_driver.h"
 #include "bluetooth.h"
+#include "car_state.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-typedef enum {
-    CAR_STOP,
-    CAR_FORWARD,
-    CAR_BACKWARD,
-    CAR_LEFT,
-    CAR_RIGHT,
-    CAR_FORWARD_LEFT,
-    CAR_FORWARD_RIGHT,
-    CAR_BACKWARD_LEFT,
-    CAR_BACKWARD_RIGHT,
-} CarState_t;
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define IS_FWD(s) ((s)==CAR_FORWARD||(s)==CAR_FORWARD_LEFT||(s)==CAR_FORWARD_RIGHT)
-#define IS_BWD(s) ((s)==CAR_BACKWARD||(s)==CAR_BACKWARD_LEFT||(s)==CAR_BACKWARD_RIGHT)
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -138,60 +126,9 @@ int main(void)
     static uint32_t   stop_until   = 0;         /* 停止保持到這個 tick */
     static uint32_t   last_print   = 0;
 
-    /* 換向緩衝：停止 100ms 後才切換到 pending 狀態 */
-    if (pending != CAR_STOP && HAL_GetTick() >= stop_until) {
-        state   = pending;
-        pending = CAR_STOP;
-    }
-
-    /* 藍牙指令 */
+    /* 藍牙指令：狀態轉換邏輯抽到 car_state.c，方便在 PC 上單元測試 */
     BtCmd_t bt = bluetooth_get_cmd();
-    if (bt != BT_CMD_NONE) {
-        switch (bt) {
-            case BT_CMD_FORWARD:
-                if (IS_BWD(state)) {          /* 後退→前進：插入 100ms 停止 */
-                    state      = CAR_STOP;
-                    pending    = CAR_FORWARD;
-                    stop_until = HAL_GetTick() + 100;
-                } else {
-                    state = CAR_FORWARD;
-                }
-                break;
-            case BT_CMD_BACKWARD:
-                if (IS_FWD(state)) {          /* 前進→後退：插入 100ms 停止 */
-                    state      = CAR_STOP;
-                    pending    = CAR_BACKWARD;
-                    stop_until = HAL_GetTick() + 100;
-                } else {
-                    state = CAR_BACKWARD;
-                }
-                break;
-            case BT_CMD_LEFT:
-                if (state == CAR_FORWARD  || state == CAR_FORWARD_LEFT  || state == CAR_FORWARD_RIGHT)
-                    state = CAR_FORWARD_LEFT;
-                else if (state == CAR_BACKWARD || state == CAR_BACKWARD_LEFT || state == CAR_BACKWARD_RIGHT)
-                    state = CAR_BACKWARD_LEFT;
-                else if (state == CAR_RIGHT)
-                    state = CAR_STOP;  /* 反向 pivot 先停，避免方向瞬切 */
-                else
-                    state = CAR_LEFT;
-                break;
-            case BT_CMD_RIGHT:
-                if (state == CAR_FORWARD  || state == CAR_FORWARD_LEFT  || state == CAR_FORWARD_RIGHT)
-                    state = CAR_FORWARD_RIGHT;
-                else if (state == CAR_BACKWARD || state == CAR_BACKWARD_LEFT || state == CAR_BACKWARD_RIGHT)
-                    state = CAR_BACKWARD_RIGHT;
-                else if (state == CAR_LEFT)
-                    state = CAR_STOP;  /* 反向 pivot 先停，避免方向瞬切 */
-                else
-                    state = CAR_RIGHT;
-                break;
-            case BT_CMD_STOP:
-                state = CAR_STOP;
-                break;
-            default: break;
-        }
-    }
+    car_state_update(&state, &pending, &stop_until, bt, HAL_GetTick());
 
     /* 狀態機 */
     switch (state) {
@@ -234,7 +171,11 @@ int main(void)
         bluetooth_send_status(spd_pct, state);
     }
 
-    HAL_Delay(20);
+    /* 低功耗：CPU 進 Sleep 等下一個中斷（SysTick 1ms 或 UART RX），取代忙等的 HAL_Delay */
+    uint32_t loop_start = HAL_GetTick();
+    while (HAL_GetTick() - loop_start < 20) {
+        HAL_PWR_EnterSLEEPMode(PWR_MAINREGULATOR_ON, PWR_SLEEPENTRY_WFI);
+    }
   }
   /* USER CODE END 3 */
 }

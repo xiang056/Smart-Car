@@ -2,22 +2,7 @@
 #define __BLUETOOTH_H
 
 #include "stm32f4xx_hal.h"
-
-/*
- * Command protocol (single ASCII char via UART):
- *   'F' = Forward    'B' = Backward
- *   'L' = Left       'R' = Right
- *   'S' = Stop       '?' = Query status
- */
-typedef enum {
-    BT_CMD_NONE,
-    BT_CMD_FORWARD,
-    BT_CMD_BACKWARD,
-    BT_CMD_LEFT,
-    BT_CMD_RIGHT,
-    BT_CMD_STOP,
-    BT_CMD_QUERY
-} BtCmd_t;
+#include "bt_cmd.h"
 
 void bluetooth_init(UART_HandleTypeDef *huart);
 void bluetooth_rx_callback(UART_HandleTypeDef *huart);
