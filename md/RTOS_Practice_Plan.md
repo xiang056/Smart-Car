@@ -52,34 +52,68 @@ TIM2 的 input capture 和 I2C1 是這次練習的兩塊主要原料。
 
 ## 2. Discovery 板的腳位地雷（重要）
 
-> ⚠️ **這張表是憑記憶整理的，尚未逐項核對 ST 官方手冊。**
-> 接線前請務必自己對一次 **UM1472（STM32F407G-DISC1 User Manual）**。
-> 接錯線可能燒板子，這個風險不該建立在別人的記憶上。
+> ✅ **已核對 UM1472 Rev 7「Table 7. STM32 pin description versus board functions」逐格確認。**
+> 該表的欄位為：LQFP100 / Audio DAC / Audio sensor / Motion sensor / Push button / LED / SWD / USB /
+> **Free I/O** / OSC / Power / CN2 / P1 / P2。下表的「板載用途」即取自對應欄位。
 
-| 腳位 | 板載用途 | 能不能用 |
+### 不可用（有板載周邊佔用）
+
+| 腳位 | LQFP100 | 手冊欄位 | 板載用途 |
+| ---- | ---- | ---- | ---- |
+| PA0 | 23 | Push button = `USER` | User 按鈕 B1 |
+| PA5 / PA6 / PA7 | 30/31/32 | Motion sensor = `SPC` / `SDO` / `SDI` | 加速度計 SPI |
+| PE3 | 2 | Motion sensor = `CS_I2C/SPI` | 加速度計片選 |
+| PE0 / PE1 | 97/98 | Motion sensor = `INT1` / `INT2` | 加速度計中斷 |
+| **PB10** | 47 | Audio sensor = `CLK` | **MEMS 麥克風時脈** |
+| PC3 | 18 | Audio sensor = `DOUT/A` | MEMS 麥克風資料 |
+| PD4 | 85 | Audio DAC = `RESET` | codec 重置 |
+| PB9 | 96 | Audio DAC = `SDA` | codec I2C 資料 |
+| PD13 | 60 | LED = `ORANGE` | 板載橘色 LED（已用） |
+| PA13 / PA14 | — | SWD | **絕對不能動**（動了就無法燒錄） |
+
+### 確認為 Free I/O（可安心使用）
+
+| 腳位 | LQFP100 | 排針 | 備註 |
+| ---- | ---- | ---- | ---- |
+| **PD8 / PD9** | 55 / 56 | P1-40 / P1-41 | 手冊 Alternate 欄直接列出 `USART3_TX` / `USART3_RX`（AF7） |
+| **PA1** | 24 | P1-11 | Alternate 含 `TIM2_CH2`、`TIM5_CH2` |
+| PA2 | 25 | P1-14 | 已用於 TIM2_CH3 輪速量測 |
+| **PE2** | 1 | 15 | 空腳，適合當量測探針 |
+| PB7 | 93 | 24 | 已用於 I2C1_SDA |
+| PB11 | 48 | 35 | 空腳（原先誤判為麥克風腳，實際是 PB10） |
+| PB14 | 53 | 38 | 空腳 |
+| PC6 | 63 | 47 | 已用於 USART6_TX |
+| PE5 / PE6 / PE9 / PE11 / PE13 / PE14 | — | — | 已用於馬達方向與 PWM |
+
+### ⚠️ 既有設計中的兩處隱藏共線（手冊已確認，非猜測）
+
+| 你的用途 | 手冊記載 | 影響 |
 | ---- | ---- | ---- |
-| PA0 | User 按鈕 B1 | 避免 |
-| PA13 / PA14 | ST-LINK SWD | **絕對不能動**（動了就無法燒錄） |
-| PB10 | MEMS 麥克風 CLK | 避免 |
-| PC3 | MEMS 麥克風 DATA | 避免 |
-| PA5 / PA6 / PA7 / PE3 | 板載加速度計 SPI1 | 避免 |
-| PE0 / PE1 | 加速度計中斷 | 避免 |
-| PD12 ~ PD15 | 四顆板載 LED | 可用，但會連帶亮燈 |
-| PD4 | 音訊 codec RESET | 避免 |
-| PA9 / PA10 / PA11 / PA12 | USB OTG FS | 避免 |
-
-> 註：`master` 現有設計中 USART6_RX 用了 PC7，而 PC7 在 Discovery 上也接到音訊 codec 的 I2S3_MCK。
-> 因為 codec 預設被 PD4 拉在 reset 狀態，實測沒有干擾，維持現狀不動。
+| PC7 = USART6_RX（藍牙） | `PC7 \| 64 \| Audio DAC = MCLK` | 與 CS43L22 主時脈共線。codec 被 PD4 拉在 reset 不動作，實測無干擾，維持現狀。 |
+| PB6 = I2C1_SCL | `PB6 \| 92 \| Audio DAC = SCL` | 與 codec 的 I2C 時脈共線（SDA 用 PB7 則沒撞到，codec 的 SDA 在 PB9）。codec 位址 `0x94`、MPU6050 `0xD0`，不衝突；且 codec 在 reset 狀態不回應。**可以用，但 I2C 若出現詭異行為，這是第一個要查的地方。** |
 
 ---
 
 ## 3. 硬體接線：Pi 5 ↔ STM32
 
-```
+```text
 Pi5 GPIO14 (TXD, 實體 pin 8)  ──────→  STM32 PD9  (USART3_RX)
 Pi5 GPIO15 (RXD, 實體 pin 10) ←──────  STM32 PD8  (USART3_TX)
 Pi5 GND    (實體 pin 6)       ────────  STM32 GND
 ```
+
+已核對 **CM5 datasheet（RP-008180-DS）§2.9.1 GPIO alternate function 表**
+（Pi 5 使用同一顆 RP1 southbridge，此表適用）：
+
+```text
+GPIO  a0        a1         a2          a3        a4
+14    PWM0[2]   DPI_D[10]  UART4_CTS   I2C3_SDA  UART0_TX
+15    PWM0[3]   DPI_D[11]  UART4_RTS   I2C3_SCL  UART0_RX
+```
+
+**GPIO14 = UART0_TX、GPIO15 = UART0_RX，位於 ALT4。** ✅
+同份 datasheet 記載 GPIO 為「typically a 3.3 V signal」（`GPIO_VREF` 接 3.3V），
+**與 STM32 直連無需準位轉換**。✅
 
 - **TX 接 RX、RX 接 TX**（交叉）。這是最常見的錯誤。
 - 兩邊都是 3.3V logic，可直連。**絕對不要接 Pi5 的 5V。**
@@ -104,14 +138,28 @@ sudo raspi-config
 sudo reboot
 ```
 
-GPIO14/15 對應 **`/dev/ttyAMA0`**（Pi5 另有獨立的 3-pin debug 接頭，不是那個）。
+### ⚠️ Pi 5 最大的坑：`/dev/serial0` 不是 GPIO14/15
 
-驗證：
+官方文件的 Pi 5 更新（[documentation PR #3294](https://github.com/raspberrypi/documentation/pull/3294)）明確記載：
+
+> *"On the Raspberry Pi 5, the primary UART appears on the Debug header"*
+> *"/dev/serial0 is a symbolic link that points to /dev/ttyAMA10"*（Pi 5 Debug UART）
+
+也就是說 **Pi 5 的 `/dev/serial0` 指向那個三針 debug 接頭，不是 GPIO14/15**。
+沿用 Pi 4 的習慣去檢查 `serial0` 會誤判成設定失敗。
+
+- **一律直接用 `/dev/ttyAMA0`**，不要碰 `serial0`
+- RP1 提供 5 個 PL011（UART0~4），**Pi 5 上預設全部關閉**，所以 `dtparam=uart0=on` 是必要步驟
+
+驗證（用 `pinctrl` 直接看腳位功能，比看裝置節點可靠）：
 
 ```bash
-ls -l /dev/serial0        # 應該指向 ttyAMA0
+pinctrl get 14,15     # 要看到 a4 / UART 功能，不是 GPIO
 python3 -c "import serial; s=serial.Serial('/dev/ttyAMA0',115200); s.write(b'?')"
 ```
+
+> 社群資料對「GPIO14/15 預設是否被 serial console 佔用」說法不一致。
+> **以 `pinctrl get 14,15` 的實機結果為準**，不要相信任何論壇結論（包含本文件）。
 
 ---
 
@@ -146,7 +194,9 @@ CubeMX 設定（開 `Smart_Car_v1.ioc`）：
 - [ ] 實作 TIM2 CH3 (PA2) input capture 中斷，量測編碼器脈衝間隔
 - [ ] 換算成輪速（mm/s），需要先量出**輪徑**與**每轉脈衝數**並記錄在 DEVLOG
 - [ ] 處理零速情況（沒有脈衝進來時要 timeout 歸零，不能停留在最後一個值）
-- [ ] 第二顆輪的編碼器腳位 **TBD** — 需避開第 2 節的地雷表，選定後補上
+- [ ] 第二顆輪的編碼器接 **PA1（TIM2_CH2）** — 已核對手冊為 Free I/O。
+      刻意選 TIM2 的另一個 channel，與現有 PA2 (TIM2_CH3) **共用同一個 timer 時基**，
+      兩輪速度量測天然同步，不需處理跨 timer 的時間對齊
 
 **完成標準**：手轉輪子，telemetry 能回報合理的速度值；停止時歸零。
 
@@ -155,7 +205,7 @@ CubeMX 設定（開 `Smart_Car_v1.ioc`）：
 - [ ] MPU6050 接上 I2C1（PB6/PB7），實作**阻塞式**讀取
       —— 故意用阻塞式，這是製造「superloop 撐不住」的關鍵
 - [ ] 實作速度 PID，目標 **10ms 固定週期**
-- [ ] 加一支 GPIO 探針：每次 PID 執行時 toggle（腳位 **TBD**，需避開地雷表）
+- [ ] 加一支 GPIO 探針：每次 PID 執行時 toggle，用 **PE2**（已核對手冊為 Free I/O，LQFP100 pin 1）
 - [ ] **用示波器 / 邏輯分析儀量測週期 jitter，數據記進 DEVLOG.md**
 
 **完成標準**：拿到對照組的 jitter 數據。這是整個練習最重要的一筆數字。
@@ -211,7 +261,7 @@ CubeMX → Middleware → FREERTOS → Interface 選 **CMSIS_V2**
 
 現在的逐 byte 中斷在 115200 baud 下每 87µs 就打斷 CPU 一次，速率拉高會崩。
 
-```
+```text
 UART RX → DMA 環形緩衝 → IDLE 中斷
                             ↓
               xSemaphoreGiveFromISR / xQueueSendFromISR
@@ -274,9 +324,25 @@ STM32 → Pi5:  "T,<t_ms>,<vl>,<vr>,<yaw>,<flags>\n"   telemetry
 
 ## 8. 待決事項
 
-- [ ] **核對 UM1472 手冊，驗證第 2 節的腳位地雷表**
-- [ ] 第二顆輪編碼器的腳位（需避開第 2 節地雷表）
-- [ ] jitter 探針 GPIO 腳位（需避開第 2 節地雷表）
+- [x] ~~核對 UM1472 手冊，驗證第 2 節的腳位地雷表~~ → 已核對 Rev 7 Table 7，見第 2 節
+- [x] ~~第二顆輪編碼器的腳位~~ → **PA1（TIM2_CH2）**
+- [x] ~~jitter 探針 GPIO 腳位~~ → **PE2**
 - [ ] 輪徑與每轉脈衝數（要實測）
+- [ ] 用 `pinctrl get 14,15` 確認 Pi 5 實機的 GPIO14/15 功能與 console 佔用狀況
 - [ ] 最後 `rtos-practice` 要不要 merge 回 `master`？
       （保留兩個版本當作刻意的對照展示也是合理選擇，README 說明清楚即可）
+
+---
+
+## 9. 資料來源
+
+腳位相關的結論都出自下列一手文件，非憑記憶：
+
+| 文件 | 用途 |
+| ---- | ---- |
+| [UM1472 Rev 7 — Discovery kit with STM32F407VG MCU](https://www.st.com/resource/en/user_manual/um1472-discovery-kit-with-stm32f407vg-mcu-stmicroelectronics.pdf) | Table 7 板載腳位佔用（第 2 節全部依據） |
+| [CM5 Datasheet RP-008180-DS](https://pip-assets.raspberrypi.com/categories/944-raspberry-pi-compute-module-5/documents/RP-008180-DS-7-cm5-datasheet.pdf) | §2.9.1 RP1 GPIO alternate function 表、GPIO 電壓 |
+| [raspberrypi/documentation PR #3294](https://github.com/raspberrypi/documentation/pull/3294) | Pi 5 UART 官方文件更新（`serial0` → `ttyAMA10`） |
+| [raspberrypi/documentation Issue #3239](https://github.com/raspberrypi/documentation/issues/3239) | Pi 5 UART 文件過時問題的討論脈絡 |
+
+**Pi 5 產品簡介（RP-008348-DS product brief）不含任何 UART/GPIO 資訊**，是行銷文件，查腳位不要用它。
