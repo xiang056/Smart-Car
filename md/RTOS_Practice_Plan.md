@@ -29,6 +29,7 @@
 | 項目 | 狀態 |
 | ---- | ---- |
 | 開發板 | STM32F407G-DISC1（Discovery，非自製板） |
+| CubeMX 版本 | MxCube 6.15.0 / FW_F4 V1.28.3 |
 | `master` | 已推上 GitHub，superloop 版本，功能正常 |
 | `rtos-practice` | 空分支，內容與 master 相同，尚未開始 |
 | `feature/pi5` | **目前工作分支**，正在加 USART3 |
@@ -51,7 +52,9 @@ TIM2 的 input capture 和 I2C1 是這次練習的兩塊主要原料。
 
 ## 2. Discovery 板的腳位地雷（重要）
 
-這塊板子有焊死的板載周邊，**選腳位前務必比對這張表**：
+> ⚠️ **這張表是憑記憶整理的，尚未逐項核對 ST 官方手冊。**
+> 接線前請務必自己對一次 **UM1472（STM32F407G-DISC1 User Manual）**。
+> 接錯線可能燒板子，這個風險不該建立在別人的記憶上。
 
 | 腳位 | 板載用途 | 能不能用 |
 | ---- | ---- | ---- |
@@ -85,7 +88,7 @@ Pi5 GND    (實體 pin 6)       ────────  STM32 GND
 
 ### Pi 5 側系統設定
 
-Pi5 的 UART 設定和 Pi4 不同，注意別搞混：
+Pi5 的 UART 設定和 Pi4 不同，注意別搞混。以下指令建議實機驗證：
 
 ```bash
 # /boot/firmware/config.txt 加入
@@ -261,6 +264,9 @@ STM32 → Pi5:  "T,<t_ms>,<vl>,<vr>,<yaw>,<flags>\n"   telemetry
 | **HAL timebase** | 開 FreeRTOS 後 SysTick 被 RTOS 佔用，CubeMX 會要求把 HAL timebase 改到別的 timer（通常 TIM6/TIM7）。現有程式碼大量使用 `HAL_GetTick()`（`main.c` 的狀態機與 telemetry 計時），這是階段 B 的第一個坑。 |
 | **ISR 優先權限制** | FreeRTOS 下，任何呼叫 `...FromISR()` API 的中斷，其 preemption priority 數字必須 **≥ `configMAX_SYSCALL_INTERRUPT_PRIORITY`**。目前 USART6=2、TIM2=3、TIM1=4，開 RTOS 後要重新檢查。 |
 | **CubeMX 覆寫** | 手寫的程式碼一定要放在 `/* USER CODE BEGIN */` 與 `/* USER CODE END */` 之間，否則重新 generate 會被清掉。 |
+| **CubeMX 版本必須對齊** | 本專案由 `MxCube 6.15.0` + `STM32Cube FW_F4 V1.28.3` 生成。在別台電腦上若用不同版本按 Generate Code，`Drivers/` 會被整包換版，產生無法 review 的巨大 diff。換機器時先看 Help → About 確認版本；不同的話在 Project Manager 分頁把 Firmware Package 指定回 `V1.28.3`，或乾脆只做設定不生成。 |
+| **只有 CubeMX 的機器** | 可以改 `.ioc`、Generate Code、用文字編輯器寫程式碼；**不能編譯、燒錄、測試**。適合先把設定做完，換到有 toolchain 的機器再驗證。 |
+| **專案檔沒進版控** | `.cproject` / `.project` 被 `.gitignore` 排除，clone 下來不會有 CubeIDE 專案檔。CubeMX 生成時會自動重建（`.ioc` 已設 `TargetToolchain=STM32CubeIDE`），實務上無影響。 |
 | **git 版本** | 本機 git 較舊，**沒有 `git switch`**，一律用 `git checkout`。 |
 | **低功耗程式碼** | `main.c` 現有的 `HAL_PWR_EnterSLEEPMode` 忙等迴圈，在階段 B 會被 FreeRTOS tickless idle 取代。 |
 
@@ -268,6 +274,7 @@ STM32 → Pi5:  "T,<t_ms>,<vl>,<vr>,<yaw>,<flags>\n"   telemetry
 
 ## 8. 待決事項
 
+- [ ] **核對 UM1472 手冊，驗證第 2 節的腳位地雷表**
 - [ ] 第二顆輪編碼器的腳位（需避開第 2 節地雷表）
 - [ ] jitter 探針 GPIO 腳位（需避開第 2 節地雷表）
 - [ ] 輪徑與每轉脈衝數（要實測）
