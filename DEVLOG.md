@@ -2,6 +2,48 @@
 
 ---
 
+## 2026-08-22 A-1 完成：USART3 接通 Pi 5（`feature/pi5`）
+
+### 目標
+
+`RTOS_Practice_Plan.md` 階段 A-1：USART3 (PD8/PD9) 接 Raspberry Pi 5，做最基礎的
+echo 測試（Pi 送什麼，STM32 原樣送回），為之後的輪速/PID/RTOS 改造打地基。
+
+### 實作
+
+- 新增 `Core/Inc/pi5_link.h` / `Core/Src/pi5_link.c`，仿照 `bluetooth.c` 的
+  中斷驅動架構：`HAL_UART_RxCpltCallback` 裡收 1 byte 存進 pending flag，
+  真正的 `HAL_UART_Transmit` 放到主迴圈的 `pi5_link_process()`，**不在 ISR
+  裡做阻塞式傳輸**
+- CubeMX 設定 USART3：PD8=TX/PD9=RX、115200 8N1、NVIC priority 2（跟現有
+  USART6 藍牙同級，這階段還是 superloop，優先級差異要到 RTOS 改造才有意義）
+- Pi 5 端：`config.txt` 加 `dtparam=uart0=on` 開啟 RP1 的 UART0（GPIO14/15
+  預設關閉）；寫 `stm32_linux_bridge/tools/pi5_echo_test.py`（放在
+  `linux-driver-learning` repo，因為是 host 端腳本）
+
+### 踩坑：接線後完全無回應，用「自我迴路」隔離兩端
+
+第一次接好線測試，`pi5_echo_test.py` 回報 0/20 成功、**完全無回應**（不是
+內容錯，是連 1 byte 都沒收到）。排查方法：暫時拔掉 STM32 那兩條線，改用一條
+杜邦線**直接把 Pi 的 TXD(Pin8) 接回自己的 RXD(Pin10)**，讓 Pi 自己送自己收，
+完全繞過 STM32：
+
+- 自我迴路測試 20/20 全過 → 證明 Pi 端（UART0 設定、pyserial、
+  `/dev/ttyAMA0` 權限）完全沒問題
+- 代表問題 100% 在 STM32 端或兩板之間的線 → 重新拔插三條線（不換線材、
+  不改設定，純粹重插一次）後就正常了，1000/1000 全過
+
+**教訓**：跨裝置 UART 除錯時，「自我迴路」是比看 debugger 斷點更快的隔離
+手法——不需要對方裝置配合、不需要程式碼有問題，純粹靠硬體迴路把兩端分開
+驗證，一次就能定位問題在哪一側。之後接其他 UART 裝置（下一步的 STM32 韌體
+protocol、或任何新硬體）卡住時直接複用這招。
+
+### 完成標準
+
+✅ Pi5 送任意 byte，STM32 原樣送回，連續 1000 次無掉字。
+
+---
+
 ## 2026-07-31 Code Review 修正 + 低功耗 + 單元測試
 
 ### 問題與修復
