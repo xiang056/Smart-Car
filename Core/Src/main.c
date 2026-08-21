@@ -27,6 +27,7 @@
 #include "motor_driver.h"
 #include "bluetooth.h"
 #include "car_state.h"
+#include "pi5_link.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -112,6 +113,7 @@ int main(void)
   HAL_Delay(2000);
   motor_init(&htim1);
   bluetooth_init(&huart6);
+  pi5_link_init(&huart3);
 
   char boot_msg[] = "SmartCar Ready\r\n";
   HAL_UART_Transmit(&huart6, (uint8_t*)boot_msg, strlen(boot_msg), 100);
@@ -132,6 +134,9 @@ int main(void)
     /* 藍牙指令：狀態轉換邏輯抽到 car_state.c，方便在 PC 上單元測試 */
     BtCmd_t bt = bluetooth_get_cmd();
     car_state_update(&state, &pending, &stop_until, bt, HAL_GetTick());
+
+    /* A-1 echo test：Pi5 送什麼就原樣送回，驗證 USART3 通道穩定 */
+    pi5_link_process();
 
     /* 狀態機 */
     switch (state) {

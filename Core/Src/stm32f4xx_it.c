@@ -23,6 +23,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "bluetooth.h"
+#include "pi5_link.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -290,6 +291,7 @@ void USART6_IRQHandler(void)
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     bluetooth_rx_callback(huart);
+    pi5_link_rx_callback(huart);
 }
 
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
