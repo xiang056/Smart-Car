@@ -181,13 +181,15 @@ CubeMX 設定（開 `Smart_Car_v1.ioc`）：
 
 程式碼：
 
-- [ ] 新增 `Core/Inc/pi5_link.h` / `Core/Src/pi5_link.c`
+- [x] 新增 `Core/Inc/pi5_link.h` / `Core/Src/pi5_link.c`
       （仿照現有 `bluetooth.c` 結構，RX 中斷驅動，先不用 DMA）
-- [ ] **HM-10 藍牙保持不動**，USART6 那條路徑完全不改
-- [ ] 先做最簡單的 echo 測試：Pi5 送什麼，STM32 原樣送回
-- [ ] Pi5 端寫 `tools/pi5_echo_test.py` 驗證雙向通訊
+- [x] **HM-10 藍牙保持不動**，USART6 那條路徑完全不改
+- [x] 先做最簡單的 echo 測試：Pi5 送什麼，STM32 原樣送回
+- [x] Pi5 端寫 `tools/pi5_echo_test.py` 驗證雙向通訊（放在 `linux-driver-learning/stm32_linux_bridge/tools/`，因為這支是 Pi/host 端腳本）
 
-**完成標準**：Pi5 送 `hello`，收到 `hello`。連續 1000 次無掉字。
+**完成標準**：✅ 2026-08-22 達成。連續 1000 次無掉字（`--count 1000` 全過）。
+
+**除錯記錄**：第一次接線後完全無回應（不是內容錯，是 0 回應）。用「Pi 自我迴路測試」（暫時把 Pin8 TXD 直接接 Pin10 RXD，繞過 STM32）隔離問題——迴路測試 20/20 全過，證明 Pi 端（UART0 設定、pyserial、`/dev/ttyAMA0` 權限）完全正常，問題確定在 STM32 端或接線。重新拔插三條線（PD9→Pin8、PD8→Pin10、GND→GND）後就正常了，判斷是杜邦線接觸不良。**這個「自我迴路隔離兩端」的技巧之後接其他 UART 裝置卡住時可以直接複用。**
 
 ### A-2. 輪速量測 　`分支 feature/wheel-speed`
 
