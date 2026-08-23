@@ -2,6 +2,64 @@
 
 ---
 
+## 2026-08-23 stm32_linux_bridge Phase 0 完成 + A-2 跳過（`feature/bridge-protocol`）
+
+### 硬體現實檢查：A-2 輪速量測做不了
+
+`RTOS_Practice_Plan.md` 的 A-2 假設馬達有編碼器回授，但這台車的馬達單純只是
+驅動輪子，沒有裝任何感測器。TIM2 Input Capture 中斷要有實體電位變化才會
+觸發，沒有感測器的話程式邏輯再完整也不會動。**決定跳過 A-2**，等之後買了
+編碼器模組再補。
+
+連帶影響 A-3：原本的「速度 PID」需要輪速當回授，現在也沒了。改用
+**Discovery 板內建的三軸加速度計**（SPI1，PA5/PA6/PA7 + PE3）做姿態/平衡
+PID 取代，阻塞式讀取 + 10ms 週期 + jitter 量測這幾個 RTOS 練習的核心要素
+不變，只是控制的物理量換掉。另外也想到一個完全不依賴新硬體的 RTOS 練習
+路線：把現有兩條 UART 的「ISR 設 flag + 主迴圈輪詢」改寫成「ISR
+`xQueueSendFromISR` + 獨立 task」，兩條路線待評估採用。
+
+### Phase 0：framing 協議實作
+
+延續 A-1 的 UART 硬體鏈路，實作 `linux-driver-learning/stm32_linux_bridge/
+DESIGN.md` 第 3 節定義的協議：
+
+```
+| STX(1B) | LEN(1B) | CMD(1B) | PAYLOAD(0~LEN-1 B) | CRC8(1B) | ETX(1B) |
+```
+
+- 新增 `Core/Inc/protocol.h` / `Core/Src/protocol.c`：狀態機解析，
+  `proto_rx_byte()` 給 ISR 呼叫（純狀態更新不做 I/O），`proto_take_frame()`
+  給主迴圈呼叫取完整 frame，`__disable_irq`/`__enable_irq` 保護共享資料。
+  CRC8 先用簡單 XOR 版本。
+- `pi5_link.c` 從 A-1 的 raw byte echo 改成走這套 framing：`CMD_PING` 回
+  pong，`CMD_SET_ACTUATOR` 控制 **PD13 板載橘色 LED**（沒有外接致動器，
+  DESIGN.md 第 6 節本來就規劃了這個 fallback）
+- `CMD_SENSOR_REPORT` 待補：需要 CubeMX 加 ADC1 讀 STM32 內建溫度感測器
+
+### 踩坑：CRC buffer 大小 off-by-one
+
+算 CRC8 用的暫存 buffer 一開始宣告成 `1 + PROTO_MAX_PAYLOAD`，但實際上要塞
+`LEN` 這個 byte 本身加上 `_len`（最大等於 `1+PROTO_MAX_PAYLOAD`）的資料，
+正確大小要 `2 + PROTO_MAX_PAYLOAD`，少算一個 byte。payload 剛好塞滿上限
+時會寫出界。組 buffer 大小時要把所有要塞的欄位都算進去，不能只算主要資料
+的長度，寫之前手動驗算一次比臨時抓 bug 快。
+
+### 除錯：LED「沒反應」其實是測試腳本的時間窗太短
+
+協議層第一次測試就全對（PING、SET_ACTUATOR 都收到正確回應），但肉眼看
+LED 沒反應。依序排除：開機初始狀態是暗的（排除極性猜反）、GPIO 設定
+（`GPIO_MODE_OUTPUT_PP`）正常；最後改成單獨送一個開燈指令、不自動關掉，
+才發現**LED 其實真的有亮**，原本的測試腳本只亮 1 秒就自動關掉，時間抓不
+準才誤判成沒反應。遠端排查視覺確認的問題時，先給「持續狀態」而不是
+「一閃即逝」的測試，比較不會有觀察時間差造成的假陰性。
+
+### 完成標準
+
+✅ `CMD_PING` 心跳 + `CMD_SET_ACTUATOR`（開燈/關燈）all pass，LED 肉眼確認
+正確反應，3/3 測試通過（`stm32_linux_bridge/tools/pi5_protocol_test.py`）。
+
+---
+
 ## 2026-08-22 A-1 完成：USART3 接通 Pi 5（`feature/pi5`）
 
 ### 目標

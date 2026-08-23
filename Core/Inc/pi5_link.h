@@ -3,7 +3,9 @@
 
 #include "stm32f4xx_hal.h"
 
-/* A-1 echo test：Pi5 送什麼，原樣送回。之後 A 階段收尾會擴充成真的協議。 */
+/* stm32_linux_bridge Phase 0：byte-by-byte 收 UART，餵進 protocol.c 的
+ * framing 狀態機；主迴圈裡處理完整 frame（CMD_PING 回 pong、
+ * CMD_SET_ACTUATOR 控制 PD13 板載 LED 並回覆確認）。 */
 void pi5_link_init(UART_HandleTypeDef *huart);
 void pi5_link_rx_callback(UART_HandleTypeDef *huart);
 void pi5_link_process(void);
