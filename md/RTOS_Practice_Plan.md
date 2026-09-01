@@ -3,7 +3,7 @@
 > 本文件是「下一步要做什麼」的施工圖。任何時候拉下 repo 不知道進度，先看這裡。
 > 每完成一項就把 `[ ]` 改成 `[x]` 並 commit，進度自然留在 git 歷史裡。
 
-最後更新：2026-08-21
+最後更新：2026-09-01
 
 ---
 
@@ -206,33 +206,40 @@ CubeMX 設定（開 `Smart_Car_v1.ioc`）：
 
 **完成標準**：手轉輪子，telemetry 能回報合理的速度值；停止時歸零。（跳過，待補硬體）
 
-### A-3. PID + IMU + jitter 探針 　`分支 feature/pid-imu`
+### A-3. 固定週期取樣 + jitter 探針 　`分支 feature/jitter-baseline`
 
-> **因 A-2 跳過而調整**：原本的「速度 PID」以輪速為回授訊號，現在也沒有這個
-> 訊號源了。改用 **STM32F407 Discovery 板載三軸加速度計**（SPI1，
-> PA5/PA6/PA7 + PE3 片選，本來就在板子上，不用外接 MPU6050），實作一個
-> 簡單的姿態/平衡 PID 取代速度 PID——阻塞式讀取 + 10ms 週期 + jitter 量測
-> 這幾個 RTOS 練習的核心要素完全不變，只是控制的物理量從輪速換成姿態角。
+> **2026-09-01 改寫：PID 整段拿掉。**
+> 原因不是做不到，是**它不是這個練習需要的東西**。jitter 實驗要的只是
+> 「一個有截止期限的週期性工作」，PID 只是原計畫剛好挑中的那個工作。
+> 而控制理論（FOC/PID）目前是明確空白，在補 RTOS 的路上順便撞這面牆
+> 只會拖慢兩件事——一次撞一面牆就好。
+>
+> **截止期限換成「固定週期取樣加速度計」**，這個期限一樣站得住腳：
+> 取樣週期抖動會直接汙染任何從加速度推導出來的量（積分算速度、算姿態），
+> 這是真實且好解釋的即時性需求，不需要任何控制迴路。
 
-- [ ] 板載加速度計接上 SPI1，實作**阻塞式**讀取
-      —— 故意用阻塞式，這是製造「superloop 撐不住」的關鍵
-- [ ] 實作姿態/平衡 PID（取代原本的速度 PID），目標 **10ms 固定週期**
-- [ ] 加一支 GPIO 探針：每次 PID 執行時 toggle，用 **PE2**（已核對手冊為 Free I/O，LQFP100 pin 1）
-- [ ] **用示波器 / 邏輯分析儀量測週期 jitter，數據記進 DEVLOG.md**
+- [ ] 板載三軸加速度計接上 **SPI1**（PA5/PA6/PA7 + PE3 片選，本來就在板子上），
+      實作**阻塞式**讀取 —— 故意用阻塞式，這是製造「superloop 撐不住」的關鍵
+- [ ] 主迴圈裡加一個 **10ms 固定週期**的取樣工作
+- [ ] 加一支 GPIO 探針：每次取樣時 toggle，用 **PE2**
+      （已核對手冊為 Free I/O，LQFP100 pin 1）
+- [ ] **用邏輯分析儀量測週期 jitter，數據記進 DEVLOG.md**
 
 **完成標準**：拿到對照組的 jitter 數據。這是整個練習最重要的一筆數字。
 
-> **另一個待評估的 RTOS 練習路線**：把現有的 USART3（Pi5）/USART6（藍牙）
-> 從「ISR 設 flag + 主迴圈輪詢」改寫成「ISR `xQueueSendFromISR` + 獨立
-> task `xQueueReceive`」，完全不需要任何新硬體，直接練到 FreeRTOS 最核心
-> 的 task/queue/ISR-safe API。可以跟上面的 IMU PID 路線並行或擇一。
+> ⚠️ **如果量出來 jitter 很小，實驗就不成立**——那代表 superloop 還撐得住，
+> RTOS 沒有可證明的價值。這種情況**不要假裝有差**，正確做法是誠實記錄
+> 「在目前負載下 superloop 已足夠」，然後把真實負載加上去再量一次：
+> 藍牙指令解析（USART6）、Pi5 protocol frame 處理（USART3）、馬達狀態機
+> 本來就都在同一個迴圈裡，把它們同時操起來才是這台車的真實工況。
+> **實驗設計本身誠實，比數字漂亮更值得寫進 DEVLOG。**
 
 ### A-4. 收尾：建立對照組基準點
 
 ```bash
 git checkout master
-# 確認 A-1 ~ A-3 都已 merge 回 master
-git tag -a baseline-superloop -m "superloop 架構下的 PID jitter 基準點"
+# 確認 A-1、A-3 已 merge 回 master（A-2 因無編碼器跳過）
+git tag -a baseline-superloop -m "superloop 架構下的週期取樣 jitter 基準點"
 git push origin master --tags
 ```
 
@@ -251,24 +258,35 @@ git rebase baseline-superloop
 
 CubeMX → Middleware → FREERTOS → Interface 選 **CMSIS_V2**
 
+> **2026-09-01 修訂**：原表格引用了不存在的東西——`g_wheel_speed`（A-2 跳過，
+> 沒有編碼器）、`imu_task` 走 I2C DMA（板載加速度計在 **SPI1** 不是 I2C）。
+> 下表已對齊實際硬體，並從五個 task 收斂成四個：原本的 `ctrl_task` 和
+> `imu_task` 合併——沒有控制迴路之後，「週期取樣」本身就是那個被量測的任務，
+> 拆成兩個只是徒增複雜度，練不到額外的東西。
+
 | Task | 優先權 | 週期 / 觸發 | 練到的 RTOS 原語 |
 | ---- | ---- | ---- | ---- |
-| `ctrl_task` | 4（最高） | 10ms | `vTaskDelayUntil`（無漂移週期） |
-| `cmd_task` | 3 | 阻塞於 queue | `xQueueSendFromISR`、`portYIELD_FROM_ISR` |
-| `failsafe_task` | 3 | 50ms | task notification、timeout 判斷 |
-| `imu_task` | 2 | 20ms | I2C DMA 完成 → binary semaphore |
+| `sample_task` | 4（最高） | 10ms | `vTaskDelayUntil`（無漂移週期）← **探針掛這裡** |
+| `cmd_task` | 3 | 阻塞於 queue（USART6 藍牙 + USART3 Pi5） | `xQueueSendFromISR`、`portYIELD_FROM_ISR` |
+| `failsafe_task` | 2 | 50ms | task notification、timeout 判斷 |
 | `telemetry_task` | 1（最低） | 100ms | **UART TX mutex 競爭** |
 
 共享資源與對應保護：
 
 | 資源 | 誰在搶 | 保護方式 |
 | ---- | ---- | ---- |
-| `g_wheel_speed` | ISR 寫、ctrl 讀 | critical section |
-| USART3 TX | telemetry 與 cmd ACK | **mutex** |
-| `g_target_speed` | cmd 寫、ctrl 讀 | 最小臨界區 |
+| `g_accel`（最新一筆加速度值） | sample 寫、telemetry 讀 | 最小臨界區 |
+| **USART3 TX** | telemetry 定期回報 vs sample 緊急回報 vs cmd ACK | **mutex** ← B-3 的舞台 |
+| SPI1 | 目前只有 sample_task 用 | 暫不需保護（但要在註解裡寫明「目前唯一使用者」） |
+| `g_target_speed` | cmd 寫、馬達狀態機讀 | 最小臨界區 |
 
-- [ ] 切好上表五個 task
-- [ ] **燒錄，用同一支探針量 jitter，和 `baseline-superloop` 對照**
+- [ ] 切好上表四個 task
+- [ ] **重點練習：把 `bluetooth.c` / `pi5_link.c` 現有的「ISR 設旗標 +
+      主迴圈輪詢 + `__disable_irq` 臨界區」改寫成「ISR `xQueueSendFromISR`
+      + `cmd_task` 阻塞於 `xQueueReceive`」**。這是整個 B 階段最能講的一段——
+      你手刻的那套模式就是「沒有 RTOS 時的窮人版 task + queue」，
+      **能同時講出兩種寫法和取捨的人不多**，多數只會用 RTOS 的人講不出前半段
+- [ ] 燒錄，用同一支探針（PE2）量 jitter，和 `baseline-superloop` 對照
 - [ ] 數據寫進 DEVLOG.md
 
 > ⚠️ **量完 B-1 的數據再做 B-2。**
@@ -292,12 +310,28 @@ UART RX → DMA 環形緩衝 → IDLE 中斷
 
 ### B-3. Priority inversion 實驗 ← **履歷價值最高**
 
-刻意製造：`telemetry_task`（最低優先）持有 UART mutex 時，
-`cmd_task`（中優先）持續佔用 CPU，導致 `ctrl_task`（最高優先）被間接卡住。
+三個角色，缺一不可（**高優先權那個必須真的需要低優先權持有的那把鎖**，
+否則卡不住，這是最容易設計錯的地方）：
 
-- [ ] 關閉 mutex 優先權繼承，用探針拍下 `ctrl_task` 被延遲的波形
-- [ ] 開啟優先權繼承，再拍一次
+| 角色 | Task | 做什麼 |
+| ---- | ---- | ---- |
+| 低優先權，持鎖 | `telemetry_task`（prio 1） | 拿著 USART3 TX mutex 送一包長 telemetry |
+| 中優先權，佔 CPU | `cmd_task`（prio 3） | 持續忙碌，把低優先權的 telemetry 卡在就緒佇列 |
+| 高優先權，要同一把鎖 | `sample_task`（prio 4） | 偵測到異常姿態，要立刻用 USART3 回報 → **卡住** |
+
+結果：最高優先權的 `sample_task` 被一個**中**優先權的 task 間接延遲，
+明明它們之間沒有任何直接關係。這就是優先權反轉。
+
+- [ ] 關閉 mutex 優先權繼承（`configUSE_MUTEXES` 相關設定），
+      用探針拍下 `sample_task` 被延遲的波形
+- [ ] 開啟優先權繼承，再拍一次，延遲應該消失
 - [ ] 兩張波形和說明寫進 DEVLOG.md
+
+> **面試怎麼講**：火星探路者號 1997 年登陸後反覆重開機，就是這個問題——
+> 氣象資料收集 task（低優先）持有匯流排 mutex，被通訊 task（中優先）
+> 卡住，導致匯流排管理 task（高優先）錯過截止期限觸發看門狗重啟。
+> NASA 最後是遠端開啟 priority inheritance 修好的。
+> **能把自己量到的波形跟這個故事對上，比背 API 有力得多。**
 
 ### B-4. 健康度檢查
 
