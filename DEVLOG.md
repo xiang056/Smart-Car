@@ -2,21 +2,18 @@
 
 ---
 
-## 2026-08-23 stm32_linux_bridge Phase 0 完成 + A-2 跳過（`feature/bridge-protocol`）
+## 2026-08-23 stm32_linux_bridge Phase 0 完成 + 輪速量測跳過（`feature/bridge-protocol`）
 
-### 硬體現實檢查：A-2 輪速量測做不了
+### 硬體現實檢查：輪速量測做不了
 
-`RTOS_Practice_Plan.md` 的 A-2 假設馬達有編碼器回授，但這台車的馬達單純只是
+原本的輪速量測構想假設馬達有編碼器回授，但這台車的馬達單純只是
 驅動輪子，沒有裝任何感測器。TIM2 Input Capture 中斷要有實體電位變化才會
-觸發，沒有感測器的話程式邏輯再完整也不會動。**決定跳過 A-2**，等之後買了
-編碼器模組再補。
+觸發，沒有感測器的話程式邏輯再完整也不會動。**決定跳過輪速量測**，等之後
+買了編碼器模組再補。
 
-連帶影響 A-3：原本的「速度 PID」需要輪速當回授，現在也沒了。改用
+連帶影響後續：原本的「速度 PID」需要輪速當回授，現在也沒了。可改用
 **Discovery 板內建的三軸加速度計**（SPI1，PA5/PA6/PA7 + PE3）做姿態/平衡
-PID 取代，阻塞式讀取 + 10ms 週期 + jitter 量測這幾個 RTOS 練習的核心要素
-不變，只是控制的物理量換掉。另外也想到一個完全不依賴新硬體的 RTOS 練習
-路線：把現有兩條 UART 的「ISR 設 flag + 主迴圈輪詢」改寫成「ISR
-`xQueueSendFromISR` + 獨立 task」，兩條路線待評估採用。
+PID 取代，阻塞式讀取 + 固定週期這些要素不變，只是控制的物理量換掉。
 
 ### Phase 0：framing 協議實作
 
@@ -64,8 +61,8 @@ LED 沒反應。依序排除：開機初始狀態是暗的（排除極性猜反�
 
 ### 目標
 
-`RTOS_Practice_Plan.md` 階段 A-1：USART3 (PD8/PD9) 接 Raspberry Pi 5，做最基礎的
-echo 測試（Pi 送什麼，STM32 原樣送回），為之後的輪速/PID/RTOS 改造打地基。
+USART3 (PD8/PD9) 接 Raspberry Pi 5，做最基礎的 echo 測試（Pi 送什麼，STM32
+原樣送回），為之後與 Linux 端的橋接協議打地基。
 
 ### 實作
 
